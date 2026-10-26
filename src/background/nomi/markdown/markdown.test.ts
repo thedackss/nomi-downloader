@@ -140,6 +140,19 @@ describe("buildNomiMarkdown", () => {
             }),
         ).not.toThrow();
     });
+
+    it("handles a chat too long to spread into one call", () => {
+        // Spreading every chat line into push() overflowed the call stack on
+        // long histories (RangeError: Maximum call stack size exceeded).
+        const messages = Array.from({ length: 200_000 }, (_, i) => ({
+            sent: new Date(Date.UTC(2026, 0, 1) + i * 1000).toISOString(),
+            text: `Message ${i}`,
+            type: i % 2 ? "Nomi" : "User",
+        }));
+        expect(() =>
+            buildNomiMarkdown({ ...input, messages: messages as never }),
+        ).not.toThrow();
+    });
 });
 
 describe("buildChatMarkdown", () => {

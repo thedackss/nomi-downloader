@@ -153,7 +153,9 @@ export function buildNomiMarkdown(input: NomiJsonInput): string {
         }
     }
 
-    out.push(...chatLogSection(name, messages));
+    // Not push(...lines): a long chat has more lines than a call can take
+    // as arguments, which overflows the stack.
+    for (const line of chatLogSection(name, messages)) out.push(line);
 
     if (voiceCalls.length > 0) {
         out.push("# Voice Calls");
