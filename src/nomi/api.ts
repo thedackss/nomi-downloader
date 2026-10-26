@@ -77,6 +77,9 @@ async function getRetry<T>(url: string, timeoutMs?: number): Promise<T> {
     throw lastError;
 }
 
+/** An album listing page can be slow to build server-side for big albums. */
+const MEDIAS_PAGE_TIMEOUT_MS = 30_000;
+
 const PROMPT_CONCURRENCY = 4;
 
 /** The prompt-bearing part of a selfie / edit / video request detail. */
@@ -391,15 +394,25 @@ export class NomiApiClient {
         const mediasUrl = `/nomis/${nomiId}/medias`;
 
         if (exists) {
-            const { data } = await api.get<APINomisIDMediasResponse>(mediasUrl);
+            // Retried with a longer timeout like the chat pages: one slow page
+            // used to abort the whole album after 10s on a slow connection.
+            // The unpaged response is page 1, so it is not fetched twice.
+            const first = await getRetry<APINomisIDMediasResponse>(
+                mediasUrl,
+                MEDIAS_PAGE_TIMEOUT_MS,
+            );
 
-            const totalPages = data.maxPages;
+            const totalPages = first.maxPages;
             const selfies: Media[] = [];
 
             for (let i = 1; i <= totalPages; i++) {
-                const url = `${mediasUrl}?page=${i}`;
-
-                const { data } = await api.get<APINomisIDMediasResponse>(url);
+                const data =
+                    i === 1
+                        ? first
+                        : await getRetry<APINomisIDMediasResponse>(
+                              `${mediasUrl}?page=${i}`,
+                              MEDIAS_PAGE_TIMEOUT_MS,
+                          );
                 selfies.push(...data.medias);
 
                 if (onProgress) {

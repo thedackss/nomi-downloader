@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { reachesCutoff } from "./api";
+import { describe, expect, it, vi } from "vitest";
+import { NomiApiClient, reachesCutoff } from "./api";
+import { api } from "./http";
 import type { Message } from "./types/api.nomis.id.chat";
 
 const msg = (sent: string) => ({ sent }) as Message;
@@ -28,5 +29,40 @@ describe("reachesCutoff", () => {
 
     it("is false for an empty page", () => {
         expect(reachesCutoff([], cutoff)).toBe(false);
+    });
+});
+
+describe("NomiApiClient.getMedias", () => {
+    const page = (n: number) => ({
+        maxPages: 2,
+        medias: [{ id: `m${n}`, completed: `2026-06-0${n}T00:00:00Z` }],
+    });
+
+    it("retries a slow page instead of aborting the album", async () => {
+        vi.useFakeTimers();
+        let page2Calls = 0;
+        const get = vi.spyOn(api, "get").mockImplementation(async (url) => {
+            if (url.endsWith("?page=2") && page2Calls++ === 0) {
+                throw new Error("timeout of 30000ms exceeded");
+            }
+            if (url.endsWith("?page=2")) return { data: page(2) };
+            return { data: page(1) };
+        });
+        // The existence check.
+        const head = vi.spyOn(api, "head").mockResolvedValue({});
+
+        const result = new NomiApiClient().getMedias({ nomiId: 1 });
+        await vi.runAllTimersAsync();
+        const medias = await result;
+
+        expect(medias.map((m) => m.id)).toEqual(["m1", "m2"]);
+        // The unpaged response is page 1, so page 1 is not fetched again.
+        const urls = get.mock.calls.map(([url]) => url);
+        expect(urls).not.toContain("/nomis/1/medias?page=1");
+        expect(urls.filter((url) => url.endsWith("?page=2"))).toHaveLength(2);
+
+        get.mockRestore();
+        head.mockRestore();
+        vi.useRealTimers();
     });
 });
