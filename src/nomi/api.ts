@@ -4,6 +4,7 @@ import { NomiError } from "./errors";
 import { api } from "./http";
 import type { NomiExistsProps } from "./interfaces/exists";
 import type { GetMediasProps } from "./interfaces/getMedias";
+import { mediaItemToMedia } from "./mediaItems";
 import type {
     ApiGroupMessagesResponse,
     GroupMessage,
@@ -25,10 +26,8 @@ import type {
     SelfieRequest,
     VoiceCall,
 } from "./types/api.nomis.id.chat";
-import type {
-    APINomisIDMediasResponse,
-    Media,
-} from "./types/api.nomis.id.medias";
+import type { ApiNomisIdMediaItemsResponse } from "./types/api.nomis.id.mediaItems";
+import type { Media } from "./types/api.nomis.id.medias";
 import type { ApiSharedNotesResponse } from "./types/api.nomis.id.sharedNotes";
 import type {
     ApiVoiceCallMessagesResponse,
@@ -391,13 +390,14 @@ export class NomiApiClient {
 
         const exists = await this.exists({ nomiId });
 
-        const mediasUrl = `/nomis/${nomiId}/medias`;
+        // `/medias` was removed on 2026-10-28; `/media-items` replaced it.
+        const mediasUrl = `/nomis/${nomiId}/media-items`;
 
         if (exists) {
             // Retried with a longer timeout like the chat pages: one slow page
             // used to abort the whole album after 10s on a slow connection.
             // The unpaged response is page 1, so it is not fetched twice.
-            const first = await getRetry<APINomisIDMediasResponse>(
+            const first = await getRetry<ApiNomisIdMediaItemsResponse>(
                 mediasUrl,
                 MEDIAS_PAGE_TIMEOUT_MS,
             );
@@ -409,11 +409,14 @@ export class NomiApiClient {
                 const data =
                     i === 1
                         ? first
-                        : await getRetry<APINomisIDMediasResponse>(
+                        : await getRetry<ApiNomisIdMediaItemsResponse>(
                               `${mediasUrl}?page=${i}`,
                               MEDIAS_PAGE_TIMEOUT_MS,
                           );
-                selfies.push(...data.medias);
+                for (const item of data.mediaItems) {
+                    const media = mediaItemToMedia(item);
+                    if (media) selfies.push(media);
+                }
 
                 if (onProgress) {
                     onProgress(
