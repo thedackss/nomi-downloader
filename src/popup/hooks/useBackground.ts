@@ -208,7 +208,13 @@ export function useBackground() {
                 jsonOptions,
             ),
         downloadMarkdown: () =>
-            startDownload("DOWNLOAD_MARKDOWN", "Starting Markdown download..."),
+            startDownload(
+                "DOWNLOAD_MARKDOWN",
+                "Starting Markdown download...",
+                {
+                    newestFirst: Settings.chatDownload.markdownNewestFirst,
+                },
+            ),
         downloadChatMarkdown: () =>
             startDownload(
                 "DOWNLOAD_CHAT_MARKDOWN",
@@ -218,6 +224,7 @@ export function useBackground() {
                     rangeStart: Settings.chatDownload.rangeStart,
                     rangeEnd: Settings.chatDownload.rangeEnd,
                     incremental: Settings.incremental.enabled,
+                    newestFirst: Settings.chatDownload.markdownNewestFirst,
                 },
             ),
         downloadGroupChat: () =>
@@ -236,7 +243,10 @@ export function useBackground() {
             startGroupDownload(
                 "DOWNLOAD_GROUP_MARKDOWN",
                 "Starting Markdown download...",
-                { ...groupPayload },
+                {
+                    ...groupPayload,
+                    newestFirst: Settings.chatDownload.markdownNewestFirst,
+                },
             ),
     };
 }

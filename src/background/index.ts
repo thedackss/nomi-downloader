@@ -262,7 +262,7 @@ function main() {
                 break;
             }
             case "DOWNLOAD_GROUP_MARKDOWN": {
-                const { groupId, name, info } = message.data;
+                const { groupId, name, info, newestFirst } = message.data;
                 runDownload(
                     groupId,
                     {
@@ -270,7 +270,11 @@ function main() {
                         done: "Group Markdown downloaded!",
                         error: "Error downloading group Markdown",
                     },
-                    () => nomi.downloadGroupMarkdown({ groupId, name, info }),
+                    () =>
+                        nomi.downloadGroupMarkdown(
+                            { groupId, name, info },
+                            newestFirst,
+                        ),
                     "group",
                 );
                 break;
@@ -328,13 +332,22 @@ function main() {
                         error: "Error downloading Markdown",
                     },
                     (onProgress) =>
-                        nomi.downloadMarkdown({ nomiId, onProgress }),
+                        nomi.downloadMarkdown({
+                            nomiId,
+                            newestFirst: message.data?.newestFirst,
+                            onProgress,
+                        }),
                 );
                 break;
             }
             case "DOWNLOAD_CHAT_MARKDOWN": {
-                const { maxMessages, rangeStart, rangeEnd, incremental } =
-                    message.data;
+                const {
+                    maxMessages,
+                    rangeStart,
+                    rangeEnd,
+                    incremental,
+                    newestFirst,
+                } = message.data;
                 runDownload(
                     nomiId,
                     {
@@ -349,6 +362,7 @@ function main() {
                             rangeStart,
                             rangeEnd,
                             incremental,
+                            newestFirst,
                             onProgress,
                         }),
                 );

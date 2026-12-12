@@ -86,6 +86,8 @@ export interface Settings {
         includeVoiceAudio: boolean;
         /** Keep only the most recent N voice audios; 0 = all. */
         voiceAudioRecentLimit: number;
+        /** Markdown chat logs newest to oldest; default oldest first. */
+        markdownNewestFirst: boolean;
     };
     jsonDownload: {
         /** Also include the full, unprocessed Nomi API responses. */

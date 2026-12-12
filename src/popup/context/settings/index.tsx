@@ -46,6 +46,8 @@ const SettingsProvider: FC<ReactElement> = ({ children }) => {
             includeSelfies: true,
             includeVoiceAudio: false,
             voiceAudioRecentLimit: 0,
+            // Oldest first, like the HTML chat.
+            markdownNewestFirst: false,
         },
         jsonDownload: {
             rawData: false,

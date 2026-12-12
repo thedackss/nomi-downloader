@@ -94,6 +94,23 @@ export const ChatSection = () => {
                     onChange={(includeSelfies) => update({ includeSelfies })}
                 />
             </Row>
+            <Row
+                label="Markdown newest first"
+                tooltip="Order of the chat log in Markdown exports (chat, full and group). Off lists messages oldest to newest, like the HTML chat."
+                htmlFor="set-markdown-newest-first"
+                hint={
+                    chat.markdownNewestFirst
+                        ? "Newest to oldest"
+                        : "Oldest to newest"
+                }>
+                <Switch
+                    id="set-markdown-newest-first"
+                    checked={chat.markdownNewestFirst}
+                    onChange={(markdownNewestFirst) =>
+                        update({ markdownNewestFirst })
+                    }
+                />
+            </Row>
             <Group title="Voice">
                 <Row
                     label="Voice audio"
