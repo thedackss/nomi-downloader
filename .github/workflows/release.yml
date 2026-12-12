@@ -25,7 +25,9 @@ jobs:
       - name: Read the release notes from the tag
         run: |
           git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
-          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > release-notes.txt
+          # Signed tags carry the signature inside %(contents); drop it.
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" \
+            | sed '/^-----BEGIN .*SIGNATURE-----$/,$d' > release-notes.txt
           if [ ! -s release-notes.txt ]; then
             echo "::error::Tag $GITHUB_REF_NAME has no message. Tag with: git tag -a $GITHUB_REF_NAME -F notes.txt"
             exit 1
@@ -80,7 +82,7 @@ jobs:
             exit 0
           fi
           npx --yes chrome-webstore-upload-cli@4 \
-            --source chrome.zip \
+            --source release/chrome.zip \
             --extension-id dglkpknkpjcfdbbmgidognlnanlocfem
 
   firefox:
@@ -93,10 +95,10 @@ jobs:
           sparse-checkout: .github/amo-reviewer-notes.txt
           sparse-checkout-cone-mode: false
 
+      # The artifact keeps its paths: release/... and release-notes.txt.
       - uses: actions/download-artifact@v4
         with:
           name: release
-          path: release
 
       - uses: actions/setup-node@v4
         with:
@@ -119,7 +121,7 @@ jobs:
             fs.writeFileSync("amo-metadata.json", JSON.stringify({
               version: {
                 license: "MIT",
-                release_notes: { "en-US": fs.readFileSync("release/release-notes.txt", "utf8").trim() },
+                release_notes: { "en-US": fs.readFileSync("release-notes.txt", "utf8").trim() },
                 approval_notes: fs.readFileSync(".github/amo-reviewer-notes.txt", "utf8").trim(),
               },
             }, null, 2));
