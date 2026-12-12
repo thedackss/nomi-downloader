@@ -1,12 +1,14 @@
 // Renders the same data as the JSON export (minus raw) into a human-readable
 // Markdown document, following the layout in ~/dev/nomi/files references:
 // "# Nomi Information", "# Shared Notes" with "## Section" headers, and a
-// "# Chat Log" of <pre> blocks ordered newest to oldest. Image Settings and
-// Mind Map sections are added in the same style.
+// "# Chat Log" of <pre> blocks, oldest first by default, with voice calls and
+// their transcripts placed in the log at the time they started. Image Settings
+// and Mind Map sections are added in the same style.
 //
 // Pure data transform, React-free so it can run in the service worker.
 
 import type { Message } from "../../../nomi/types/api.nomis.id.chat";
+import type { VoiceCallWithMessages } from "../../../nomi/types/api.nomis.id.voiceCalls";
 import type { NomiJsonInput } from "../json/builder";
 import { buildMindMapPayload } from "../mindmap/builder";
 import {
@@ -26,6 +28,35 @@ function pre(text: string | null | undefined): string {
     return `<pre style="white-space: pre-wrap; word-wrap: break-word;">${escaped}</pre>`;
 }
 
+export interface MarkdownOptions {
+    /** List the chat log newest to oldest instead of oldest to newest. */
+    newestFirst?: boolean;
+}
+
+/** One voice call: a header with date and duration, then its transcript. */
+function voiceCallLines(name: string, call: VoiceCallWithMessages): string[] {
+    const started = new Date(call.started);
+    let header = `### Voice call, ${started.toDateString()}`;
+    if (call.ended) {
+        const secs = Math.max(
+            0,
+            Math.round(
+                (new Date(call.ended).getTime() - started.getTime()) / 1000,
+            ),
+        );
+        const mins = Math.floor(secs / 60);
+        header += ` (${mins}:${String(secs % 60).padStart(2, "0")})`;
+    }
+    const out = [header];
+    if (call.messages.length === 0) out.push("_No transcript available._");
+    for (const line of call.messages) {
+        out.push(`**${line.type === "User" ? "User" : name}** (call)`);
+        out.push(pre(line.text));
+    }
+    out.push("");
+    return out;
+}
+
 /** "# Shared Notes" block (the Nomi's backstory), or [] when there are none. */
 function sharedNotesSection(
     name: string,
@@ -42,19 +73,44 @@ function sharedNotesSection(
     return out;
 }
 
-/** "# Chat Log" block (messages, newest first), or [] when the chat is empty. */
+/**
+ * "# Chat Log" block, or [] when there is nothing to list. Voice calls join
+ * the messages by start time, the same timeline the HTML export shows.
+ */
 function chatLogSection(
     name: string,
     messages: NomiJsonInput["messages"],
+    voiceCalls: VoiceCallWithMessages[],
+    { newestFirst = false }: MarkdownOptions,
 ): string[] {
-    const chat = messages.filter((m): m is Message => "sent" in m);
-    if (chat.length === 0) return [];
+    type Entry =
+        | { at: number; message: Message }
+        | { at: number; call: VoiceCallWithMessages };
+    const entries: Entry[] = [];
+    for (const m of messages) {
+        if ("sent" in m) entries.push({ at: Date.parse(m.sent), message: m });
+    }
+    for (const call of voiceCalls) {
+        entries.push({ at: Date.parse(call.started), call });
+    }
+    if (entries.length === 0) return [];
+    // Stable sort: messages already arrive oldest -> newest.
+    entries.sort((a, b) => a.at - b.at);
+    if (newestFirst) entries.reverse();
+
     const out: string[] = ["# Chat Log"];
-    out.push("> Messages are ordered from newest to oldest.");
+    out.push(
+        newestFirst
+            ? "> Messages are ordered from newest to oldest."
+            : "> Messages are ordered from oldest to newest.",
+    );
     out.push("");
-    // getMessages returns oldest -> newest; walk backwards for newest first.
-    for (let i = chat.length - 1; i >= 0; i--) {
-        const message = chat[i];
+    for (const entry of entries) {
+        if ("call" in entry) {
+            for (const line of voiceCallLines(name, entry.call)) out.push(line);
+            continue;
+        }
+        const { message } = entry;
         const sender =
             message.type === "Nomi" || message.type === "NomiStarter"
                 ? name
@@ -70,17 +126,24 @@ function chatLogSection(
 
 /**
  * A focused Markdown export with only the backstory (Shared Notes) and the
- * chat log — no Nomi info, image settings, mind map, or voice calls.
+ * chat log, voice calls included; no Nomi info, image settings or mind map.
  */
-export function buildChatMarkdown(input: NomiJsonInput): string {
-    const { nomi, shared, messages } = input;
-    return [
-        ...sharedNotesSection(nomi.name, shared),
-        ...chatLogSection(nomi.name, messages),
-    ].join("\n");
+export function buildChatMarkdown(
+    input: NomiJsonInput,
+    options: MarkdownOptions = {},
+): string {
+    const { nomi, shared, messages, voiceCalls } = input;
+    const out = sharedNotesSection(nomi.name, shared);
+    // Not push(...lines): a long chat overflows the argument limit.
+    for (const line of chatLogSection(nomi.name, messages, voiceCalls, options))
+        out.push(line);
+    return out.join("\n");
 }
 
-export function buildNomiMarkdown(input: NomiJsonInput): string {
+export function buildNomiMarkdown(
+    input: NomiJsonInput,
+    options: MarkdownOptions = {},
+): string {
     const { nomiId, nomi, shared, anchors, mind, messages, voiceCalls } = input;
     const name = nomi.name;
     const out: string[] = [];
@@ -155,36 +218,8 @@ export function buildNomiMarkdown(input: NomiJsonInput): string {
 
     // Not push(...lines): a long chat has more lines than a call can take
     // as arguments, which overflows the stack.
-    for (const line of chatLogSection(name, messages)) out.push(line);
-
-    if (voiceCalls.length > 0) {
-        out.push("# Voice Calls");
-        for (const call of voiceCalls) {
-            const started = new Date(call.started);
-            let header = `## Call — ${started.toDateString()}`;
-            if (call.ended) {
-                const secs = Math.max(
-                    0,
-                    Math.round(
-                        (new Date(call.ended).getTime() - started.getTime()) /
-                            1000,
-                    ),
-                );
-                const mins = Math.floor(secs / 60);
-                header += ` (${mins}:${String(secs % 60).padStart(2, "0")})`;
-            }
-            out.push(header);
-            if (call.messages.length === 0) {
-                out.push("_No transcript available._");
-            }
-            for (const line of call.messages) {
-                out.push(`**${line.type === "User" ? "User" : name}**`);
-                out.push(pre(line.text));
-                out.push("");
-            }
-            out.push("");
-        }
-    }
+    for (const line of chatLogSection(name, messages, voiceCalls, options))
+        out.push(line);
 
     return out.join("\n");
 }

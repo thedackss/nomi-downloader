@@ -33,10 +33,17 @@ describe("buildGroupMarkdown", () => {
         expect(md).toContain("- **Members**: Mya, Lexi");
     });
 
-    it("renders the chat log newest-first with escaped <pre> blocks", () => {
+    it("renders the chat log oldest-first with escaped <pre> blocks", () => {
         expect(md).toContain("# Chat Log");
-        // Mya's later message comes before the older user message.
-        expect(md.indexOf("**Mya**")).toBeLessThan(md.indexOf("**User**"));
+        // The older user message comes before Mya's later one.
+        expect(md.indexOf("**User**")).toBeLessThan(md.indexOf("**Mya**"));
         expect(md).toContain("Hi &lt;3");
+    });
+
+    it("lists newest-first when asked", () => {
+        const newest = buildGroupMarkdown(input, { newestFirst: true });
+        expect(newest.indexOf("**Mya**")).toBeLessThan(
+            newest.indexOf("**User**"),
+        );
     });
 });

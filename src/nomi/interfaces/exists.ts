@@ -14,6 +14,8 @@ export interface ChatMarkdownProps extends NomiExistsProps {
     rangeEnd?: number;
     /** BETA: export only messages newer than the last chat-Markdown run. */
     incremental?: boolean;
+    /** List the chat log newest to oldest instead of oldest to newest. */
+    newestFirst?: boolean;
     /** Status callback surfaced in the popup while the export runs. */
     onProgress?: (message: string) => void;
 }

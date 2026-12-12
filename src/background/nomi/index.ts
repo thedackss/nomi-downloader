@@ -31,6 +31,7 @@ import {
 import { buildNomiJson, type NomiJsonInput } from "./json/builder";
 import { buildGroupJson } from "./json/groupBuilder";
 import { buildChatMarkdown, buildNomiMarkdown } from "./markdown/builder";
+import { callsInSpan } from "./markdown/callsInSpan";
 import { buildGroupMarkdown } from "./markdown/groupBuilder";
 import { applyMessageRange } from "./messageRange";
 import { buildMindMapPayload } from "./mindmap/builder";
@@ -228,15 +229,19 @@ export class Nomi {
      */
     async downloadMarkdown({
         nomiId,
+        newestFirst,
         onProgress,
-    }: NomiExistsProps & { onProgress?: ProgressFn }): Promise<void> {
+    }: NomiExistsProps & {
+        newestFirst?: boolean;
+        onProgress?: ProgressFn;
+    }): Promise<void> {
         const input = await this.gatherNomiData(
             nomiId,
             undefined,
             undefined,
             onProgress,
         );
-        const markdown = buildNomiMarkdown(input);
+        const markdown = buildNomiMarkdown(input, { newestFirst });
         await this.saveExport(input.nomi.name, markdown, "text/markdown", "md");
     }
 
@@ -254,6 +259,7 @@ export class Nomi {
         rangeStart = 0,
         rangeEnd = 0,
         incremental = false,
+        newestFirst,
         onProgress,
     }: ChatMarkdownProps): Promise<string | undefined> {
         // Resolve the cutoff first so the fetch itself can stop early instead
@@ -288,7 +294,13 @@ export class Nomi {
             rangeEnd,
             maxMessages,
         );
-        const markdown = buildChatMarkdown({ ...input, messages });
+        const voiceCalls = callsInSpan(input.voiceCalls, fresh, messages, {
+            after: incremental ? lastTs : undefined,
+        });
+        const markdown = buildChatMarkdown(
+            { ...input, messages, voiceCalls },
+            { newestFirst },
+        );
         await this.saveExport(
             `${input.nomi.name}_Chat`,
             markdown,
@@ -692,13 +704,15 @@ export class Nomi {
     }
 
     /** Save a group's data (facts + chat log) as a Markdown document. */
-    async downloadGroupMarkdown({
-        groupId,
-        name,
-        info,
-    }: GroupExportProps): Promise<void> {
+    async downloadGroupMarkdown(
+        { groupId, name, info }: GroupExportProps,
+        newestFirst = false,
+    ): Promise<void> {
         const messages = await this.api.getGroupMessages({ groupId });
-        const markdown = buildGroupMarkdown({ groupId, name, info, messages });
+        const markdown = buildGroupMarkdown(
+            { groupId, name, info, messages },
+            { newestFirst },
+        );
         await this.saveExport(name, markdown, "text/markdown", "md");
     }
 }

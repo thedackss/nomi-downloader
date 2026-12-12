@@ -114,19 +114,33 @@ describe("buildNomiMarkdown", () => {
         expect(md).toContain("- **Sticky Aesthetic**: baddie");
     });
 
-    it("renders the chat log newest-first with escaped <pre> blocks", () => {
+    it("renders the chat log oldest-first with escaped <pre> blocks", () => {
         expect(md).toContain("# Chat Log");
-        expect(md).toContain("ordered from newest to oldest");
-        // Nomi message ("Hi!") comes before the older user message.
-        expect(md.indexOf("**Yuki**")).toBeLessThan(md.indexOf("**User**"));
+        expect(md).toContain("ordered from oldest to newest");
+        // The older user message comes before the Nomi's reply ("Hi!").
+        expect(md.indexOf("**User**")).toBeLessThan(md.indexOf("**Yuki**"));
         expect(md).toContain("Hello &lt;3"); // HTML escaped inside <pre>
     });
 
-    it("renders voice calls with duration and transcript", () => {
-        expect(md).toContain("# Voice Calls");
+    it("lists newest-first when asked", () => {
+        const newest = buildNomiMarkdown(input, { newestFirst: true });
+        expect(newest).toContain("ordered from newest to oldest");
+        // The call (June 2) leads, then the reply, then the first message.
+        expect(newest.indexOf("### Voice call")).toBeLessThan(
+            newest.indexOf("Hi!"),
+        );
+        expect(newest.indexOf("Hi!")).toBeLessThan(
+            newest.indexOf("Hello &lt;3"),
+        );
+    });
+
+    it("renders voice calls in the chat log with duration and transcript", () => {
+        expect(md).not.toContain("# Voice Calls");
         // 2m30s call → (2:30) in the header.
-        expect(md).toMatch(/## Call — .*\(2:30\)/);
+        expect(md).toMatch(/### Voice call, .*\(2:30\)/);
         expect(md).toContain("Finally, you called.");
+        // The call (June 2) comes after the June 1 messages.
+        expect(md.indexOf("Hi!")).toBeLessThan(md.indexOf("### Voice call"));
     });
 
     it("survives messages with null text (voice/selfie-only turns)", () => {
@@ -164,15 +178,36 @@ describe("buildChatMarkdown", () => {
         expect(md).toContain("We met in winter.");
         expect(md).toContain("# Chat Log");
         expect(md).toContain("Hello &lt;3");
-        // Newest-first, same as the full export.
-        expect(md.indexOf("**Yuki**")).toBeLessThan(md.indexOf("**User**"));
+        // Oldest-first, same as the full export.
+        expect(md.indexOf("**User**")).toBeLessThan(md.indexOf("**Yuki**"));
     });
 
-    it("omits everything else (info, image settings, mind map, voice calls)", () => {
+    it("includes voice call transcripts in the chat log", () => {
+        expect(md).toMatch(/### Voice call, .*\(2:30\)/);
+        expect(md).toContain("Finally, you called.");
+    });
+
+    it("places a call between the messages around it", () => {
+        const withLater = buildChatMarkdown({
+            ...input,
+            messages: [
+                ...input.messages,
+                {
+                    sent: "2026-06-03T09:00:00Z",
+                    text: "Good morning",
+                    type: "User",
+                } as never,
+            ],
+        });
+        const call = withLater.indexOf("### Voice call");
+        expect(withLater.indexOf("Hi!")).toBeLessThan(call);
+        expect(call).toBeLessThan(withLater.indexOf("Good morning"));
+    });
+
+    it("omits everything else (info, image settings, mind map)", () => {
         expect(md).not.toContain("# Nomi Information");
         expect(md).not.toContain("# Image Settings");
         expect(md).not.toContain("# Mind Map");
-        expect(md).not.toContain("# Voice Calls");
     });
 
     it("can be limited to the most recent messages (as the facade does)", () => {
