@@ -1,0 +1,9 @@
+Built with Node.js 24 and npm 11. Full reproducible build steps are in
+BUILD.md at the root of the source archive. Summary:
+  npm ci
+  npm run build:firefox
+The contents of dist/ are exactly the submitted add-on.
+
+The extension uses the user's existing nomi.ai session (host_permissions
+https://*.nomi.ai/*) to export their own content to local files. It never
+sends chat messages or spends credits.

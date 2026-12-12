@@ -1,0 +1,134 @@
+# Submits a release to the Chrome Web Store and Firefox AMO when a version
+# tag is pushed. Each store still reviews the version before users get it.
+# Setup, secrets and the tagging steps are in RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # actions/checkout leaves the tag without its annotation; fetch it so
+      # the tag message (the release notes) can be read.
+      - name: Read the release notes from the tag
+        run: |
+          git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > release-notes.txt
+          if [ ! -s release-notes.txt ]; then
+            echo "::error::Tag $GITHUB_REF_NAME has no message. Tag with: git tag -a $GITHUB_REF_NAME -F notes.txt"
+            exit 1
+          fi
+          cat release-notes.txt
+
+      - name: Check the tag matches the manifest version
+        run: |
+          manifest=$(node -p "require('./manifest.json').version")
+          if [ "v$manifest" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $manifest"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            release/chrome.zip
+            release/firefox/
+            release/source.zip
+            release-notes.txt
+          if-no-files-found: error
+
+  chrome:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: stores
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+
+      - name: Upload and submit to the Chrome Web Store
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
+          PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ -z "$REFRESH_TOKEN" ] || [ -z "$PUBLISHER_ID" ]; then
+            echo "::warning::Chrome Web Store secrets are not set; skipping. Upload release/chrome.zip by hand."
+            exit 0
+          fi
+          npx --yes chrome-webstore-upload-cli@4 \
+            --source chrome.zip \
+            --extension-id dglkpknkpjcfdbbmgidognlnanlocfem
+
+  firefox:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: stores
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/amo-reviewer-notes.txt
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Submit to Firefox AMO
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::warning::AMO secrets are not set; skipping. Upload release/firefox.zip and release/source.zip by hand."
+            exit 0
+          fi
+          # Release notes from the tag, reviewer notes from the repo, MIT
+          # license for the source upload. web-ext merges "version" into the
+          # new AMO version.
+          node -e '
+            const fs = require("fs");
+            fs.writeFileSync("amo-metadata.json", JSON.stringify({
+              version: {
+                license: "MIT",
+                release_notes: { "en-US": fs.readFileSync("release/release-notes.txt", "utf8").trim() },
+                approval_notes: fs.readFileSync(".github/amo-reviewer-notes.txt", "utf8").trim(),
+              },
+            }, null, 2));
+          '
+          cat amo-metadata.json
+          # approval-timeout 0: submit and return; review happens on AMO's side.
+          npx --yes web-ext@10 sign \
+            --channel listed \
+            --source-dir release/firefox \
+            --upload-source-code release/source.zip \
+            --amo-metadata amo-metadata.json \
+            --approval-timeout 0
